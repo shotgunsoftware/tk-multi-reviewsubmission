@@ -19,13 +19,24 @@ def send_for_review():
     """
     Main application entry point to be called by the engine command.
 
-    :returns:               The Version Shotgun entity dictionary that was created.
+    Asks the user for a description, then renders and submits the Version.
+
+    :returns:               The Version Shotgun entity dictionary that was created,
+                            or None if the user cancelled the submission.
     :rtype:                 dict
     """
+    # Imported here since Qt is not available in every engine loading this app.
+    from .description_dialog import ask_for_description
 
     try:
         action = Actions()
-        return action.render_and_submit_version()
+
+        accepted, description = ask_for_description()
+        if not accepted:
+            logger.info("Review submission cancelled by the user.")
+            return None
+
+        return action.render_and_submit_version(comment=description)
     except RuntimeError as e:
         logger.error(str(e))
 
