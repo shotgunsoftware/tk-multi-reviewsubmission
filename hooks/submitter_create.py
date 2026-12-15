@@ -10,27 +10,32 @@
 
 
 import sgtk
-from sgtk.platform.qt import QtCore, QtGui
 
 HookBaseClass = sgtk.get_hook_baseclass()
 
 
 class SubmitterCreate(HookBaseClass):
     """
-    This hook allow to submit a Version to Shotgun using Shotgun Create.
+    Deprecated hook kept for backward compatibility with configurations still
+    setting ``submitter_hook: '{self}/submitter_create.py'``.
+
+    Create is no longer supported, so this hook forwards every call to the
+    ``submitter_sgtk.py`` hook, which submits the Version to Flow Production
+    Tracking directly. It will be removed in a future release, update your
+    configuration to use ``{self}/submitter_sgtk.py`` instead.
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.__app = self.parent
+        self.logger.warning(
+            "The submitter_create.py hook is deprecated since Create is no longer "
+            "supported. Versions are submitted with submitter_sgtk.py instead. "
+            "Update the submitter_hook setting of tk-multi-reviewsubmission in "
+            "your configuration to '{self}/submitter_sgtk.py'."
+        )
 
-        desktopclient_framework = self.load_framework(
-            "tk-framework-desktopclient_v0.x.x"
-        )
-        self.__create_client_module = desktopclient_framework.import_module(
-            "create_client"
-        )
+        self.__submitter = self.parent.create_hook_instance("{self}/submitter_sgtk.py")
 
     def can_submit(self):
         """
@@ -39,26 +44,7 @@ class SubmitterCreate(HookBaseClass):
         :returns:               Flag telling if the hook can submit a version.
         :rtype:                 bool
         """
-
-        if not self.__create_client_module.is_create_installed():
-
-            QtGui.QMessageBox(
-                QtGui.QMessageBox.Warning,
-                "Cannot submit to Flow Production Tracking",
-                "Create is not installed!",
-                flags=QtCore.Qt.Dialog
-                | QtCore.Qt.MSWindowsFixedSizeDialogHint
-                | QtCore.Qt.WindowStaysOnTopHint
-                | QtCore.Qt.X11BypassWindowManagerHint,
-            ).exec_()
-
-            self.__create_client_module.open_shotgun_create_download_page(
-                self.__app.sgtk.shotgun
-            )
-
-            return False
-
-        return True
+        return self.__submitter.can_submit()
 
     def submit_version(
         self,
@@ -72,53 +58,28 @@ class SubmitterCreate(HookBaseClass):
         last_frame,
     ):
         """
-        Create a version in Shotgun for a given path and linked to the specified publishes.
+        Create a version in Flow Production Tracking for a given path and linked
+        to the specified publishes.
 
         :param str path_to_frames: Path to the frames.
         :param str path_to_movie: Path to the movie.
-        :param str thumbnail_path: Path to the thumbnail representing the version. ( Unused )
+        :param str thumbnail_path: Path to the thumbnail representing the version.
         :param list(dict) sg_publishes: Published files that have to be linked to the version.
         :param dict sg_task: Task that have to be linked to the version.
         :param str description: Description of the version.
-        :param int first_frame: Version first frame ( Unused )
-        :param int last_frame: Version last frame ( Unused )
-
-        Note: Shotgun Create will create the thumbnail for the movie passed in and
-        will inspect the media to get the first and last frame, so these parameters are ignored.
+        :param int first_frame: Version first frame.
+        :param int last_frame: Version last frame.
 
         :returns:               The Version Shotgun entity dictionary that was created.
         :rtype:                 dict
-
-        Because of the asynchronous nature of this hook. It doesn't returns any Version Shotgun entity dictionary.
         """
-
-        path_to_media = path_to_movie or path_to_frames
-
-        # Starts Shotgun Create in the right context if not already running.
-        ok = self.__create_client_module.ensure_create_server_is_running(
-            self.__app.sgtk.shotgun
+        return self.__submitter.submit_version(
+            path_to_frames=path_to_frames,
+            path_to_movie=path_to_movie,
+            thumbnail_path=thumbnail_path,
+            sg_publishes=sg_publishes,
+            sg_task=sg_task,
+            description=description,
+            first_frame=first_frame,
+            last_frame=last_frame,
         )
-
-        if not ok:
-            raise RuntimeError("Unable to connect to Create.")
-
-        client = self.__create_client_module.CreateClient(self.__app.sgtk.shotgun)
-
-        if not sg_task:
-            sg_task = self.__app.context.task
-
-        version_draft_args = dict()
-        version_draft_args["task_id"] = sg_task["id"]
-        version_draft_args["path"] = path_to_media
-        version_draft_args["version_data"] = dict()
-
-        if sg_publishes:
-            version_draft_args["version_data"]["published_files"] = sg_publishes
-
-        if description:
-            version_draft_args["version_data"]["description"] = description
-
-        client.call_server_method("sgc_open_version_draft", version_draft_args)
-
-        # Because of the asynchronous nature of this hook. It doesn't returns any Version Shotgun entity dictionary.
-        return None

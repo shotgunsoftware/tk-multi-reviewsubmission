@@ -71,7 +71,8 @@ class SubmitterSGTK(HookBaseClass):
         :param str path_to_movie: Path to the movie.
         :param str thumbnail_path: Path to the thumbnail representing the version.
         :param list(dict) sg_publishes: Published files that have to be linked to the version.
-        :param dict sg_task: Task that have to be linked to the version.
+        :param dict sg_task: Task that have to be linked to the version. Defaults to
+            the context task when not provided.
         :param str description: Description of the version.
         :param int first_frame: Version first frame.
         :param int last_frame: Version last frame.
@@ -93,6 +94,10 @@ class SubmitterSGTK(HookBaseClass):
 
         # Create the version in Shotgun
         ctx = self.__app.context
+
+        if not sg_task:
+            sg_task = ctx.task
+
         data = {
             "code": name,
             "sg_status_list": self.__app.get_setting("new_version_status"),
